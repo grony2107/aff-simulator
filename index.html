@@ -341,14 +341,16 @@ function drawAlti(ft, canopyMode) {           // Alti-2 Atlas II: dark body, gre
   g.fillStyle = '#26282b'; rr(g, 36, 38, 222, 214, 8); g.fill();
   const L = lcdCv.getContext('2d'), ink = '#3a4532';
   const bg = L.createLinearGradient(0, 0, 106, 104); bg.addColorStop(0, '#b3d3b6'); bg.addColorStop(1, '#93b79b'); L.fillStyle = bg; L.fillRect(0, 0, 106, 104);
-  L.fillStyle = ink; L.textBaseline = 'alphabetic'; L.textAlign = 'left';
-  L.font = '700 9px ui-monospace,Menlo,Consolas,monospace'; L.fillText(canopyMode ? 'CANOPY' : 'FREEFALL', 4, 12);
-  const txt = canopyMode ? String(Math.round(ft / 10) * 10) : (Math.round(ft / 100) / 10).toFixed(1);
-  L.font = '700 ' + (txt.length > 4 ? 25 : 31) + 'px ui-monospace,Menlo,Consolas,monospace'; L.fillText(txt, 3, 54);
-  L.font = '700 9px ui-monospace,Menlo,Consolas,monospace'; L.fillText(canopyMode ? 'FT' : 'x1000 FT', 4, 70);
-  L.fillRect(6, 86, 7, 11); L.fillRect(8, 84, 3, 2);                                     // battery
-  L.strokeStyle = ink; L.lineWidth = 1; L.beginPath(); L.moveTo(22, 97); L.lineTo(26, 86); L.lineTo(30, 97); L.stroke();   // altitude-mode mark
-  [['Menu', 30, 30], ['Alt', 64, 26]].forEach(([w, y, h]) => { L.strokeRect(91.5, y + .5, 11, h); L.save(); L.translate(97, y + h / 2); L.rotate(Math.PI / 2); L.font = '700 8px ui-monospace,Menlo,Consolas,monospace'; L.textAlign = 'center'; L.textBaseline = 'middle'; L.fillText(w, 0, 0); L.restore(); });
+  // layout from the Atlas II manual (Rev D, p. 58): altitude in thousands of feet with one decimal, large condensed digits;
+  // status icons along the bottom (log, audible, battery); vertical "Menu" soft-key box at the right edge
+  L.fillStyle = ink; L.strokeStyle = ink; L.lineWidth = 1;
+  const txt = (Math.round(ft / 100) / 10).toFixed(1);
+  L.save(); L.textAlign = 'center'; L.textBaseline = 'alphabetic'; L.font = '700 74px Arial,Helvetica,sans-serif'; const w = L.measureText(txt).width, sx = Math.min(.62, 86 / w);
+  L.translate(46, 74); L.scale(sx, 1); L.fillText(txt, 0, 0); L.restore();
+  L.beginPath(); L.moveTo(36, 85); L.lineTo(36, 96); L.lineTo(41, 94); L.lineTo(46, 96); L.lineTo(46, 85); L.lineTo(41, 87); L.closePath(); L.stroke(); L.beginPath(); L.moveTo(41, 87); L.lineTo(41, 94); L.stroke();   // log book
+  L.beginPath(); L.moveTo(56, 95); L.lineTo(56, 84); L.lineTo(60, 86); L.stroke(); L.beginPath(); L.ellipse(54.5, 95, 2.2, 1.6, -.4, 0, 7); L.fill(); L.fillRect(51, 98, 10, 1);              // audible
+  L.fillRect(68, 86, 6, 11); L.fillRect(70, 84, 2, 2);                                                                                                                                                  // battery
+  L.strokeRect(91.5, 64.5, 11, 35); L.save(); L.translate(97, 82); L.rotate(Math.PI / 2); L.font = '700 8px Arial,Helvetica,sans-serif'; L.textAlign = 'center'; L.textBaseline = 'middle'; L.fillText('Menu', 0, 0); L.restore();
   g.imageSmoothingEnabled = false; g.drawImage(lcdCv, 42, 44, 212, 202); g.imageSmoothingEnabled = true;
   const gl = g.createLinearGradient(42, 44, 254, 246); gl.addColorStop(.35, 'rgba(255,255,255,0)'); gl.addColorStop(.5, 'rgba(255,255,255,.13)'); gl.addColorStop(.65, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.fillRect(42, 44, 212, 202);   // glass glare
   g.fillStyle = '#121314'; rr(g, 272, 46, 76, 196, 38); g.fill(); g.strokeStyle = '#3a3c40'; g.lineWidth = 2; rr(g, 272, 46, 76, 196, 38); g.stroke();
