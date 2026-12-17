@@ -619,8 +619,8 @@ function step(dt) {
   switch (S.phase) {
     case 'door': {
       S.pos.addScaledVector(S.hv, dt); S.taskT += dt;
-      const st = [['Check in', 'Look at your inside instructor (left)', inp.yaw < -30], ['Check out', 'Look at your outside instructor (right)', inp.yaw > 30]];
-      if (S.sub < 2) { S.prompt = st[S.sub][0]; S.subText = st[S.sub][1]; S.dwell = st[S.sub][2] ? S.dwell + dt : 0; if (S.dwell > .35) { if (S.sub === 0) S.okL = S.t; else S.okR = S.t; S.sub++; S.dwell = 0; S.taskT = 0; } }
+      const st = [['Check in', 'Look right at your inside instructor', inp.yaw > 30], ['Check out', 'Look left at your outside instructor', inp.yaw < -30]];
+      if (S.sub < 2) { S.prompt = st[S.sub][0]; S.subText = st[S.sub][1]; S.dwell = st[S.sub][2] ? S.dwell + dt : 0; if (S.dwell > .35) { if (S.sub === 0) S.okR = S.t; else S.okL = S.t; S.sub++; S.dwell = 0; S.taskT = 0; } }
       else { const k = S.taskT; S.prompt = k < .9 ? 'UP' : k < 1.8 ? 'DOWN' : 'ARCH!'; S.subText = 'Exit count'; say(k < .9 ? 'Up' : k < 1.8 ? 'Down' : 'Arch'); if (k > 2.4) { event('Exit'); setPhase('freefall'); setTask('arch'); } }
       break; }
     case 'freefall': stepFreefall(dt); break;
