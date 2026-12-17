@@ -91,7 +91,7 @@ button{font:inherit;cursor:pointer}
       <label>Lock-on altitude (ft)<input id="oLock" type="number" value="6000" step="500"></label>
       <label>Wave-off and pull altitude (ft)<input id="oPull" type="number" value="5500" step="500"></label>
       <label>Wind speed (kt)<input id="oWind" type="number" value="8" min="0" max="18"></label>
-      <label>Wind from (degrees)<input id="oWdir" type="number" value="270" min="0" max="359" step="10"></label>
+      <label>Wind from (degrees)<input id="oWdir" type="number" value="320" min="0" max="359" step="10"></label>
       <label>Malfunction
         <select id="oMal"><option value="none">None</option><option value="random">Surprise (random, may be none)</option><option value="twists">Line twists (fixable)</option><option value="slider">Slider up, end cells closed (fixable)</option><option value="lineover">Line-over, spinning (cut away)</option><option value="pcit">Pilot chute in tow (total)</option></select></label>
       <label>Decision altitude (ft)<input id="oDec" type="number" value="2500" step="100" min="1500" max="4000"></label>
@@ -159,7 +159,7 @@ const fwd = h => new V3(Math.sin(h * D2R), 0, -Math.cos(h * D2R));
 const fmt = n => Math.round(n).toLocaleString('en-US');
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-const cfg = { module: 'full', exitAlt: 13500, lockAlt: 6000, pullAlt: 5500, instPull: 4000, openLoss: 800, canopyOnlyAlt: 3000, wind: 8, windFrom: 270, aids: true, voice: true, bridge: '', mal: 'none', decisionAlt: 2500, hardDeck: 1800, aadAlt: 750 };
+const cfg = { module: 'full', exitAlt: 13500, lockAlt: 6000, pullAlt: 5500, instPull: 4000, openLoss: 800, canopyOnlyAlt: 3000, wind: 8, windFrom: 320, aids: true, voice: true, bridge: '', mal: 'none', decisionAlt: 2500, hardDeck: 1800, aadAlt: 750 };
 const MAL = { twists: 'line twists', slider: 'slider up, end cells closed', lineover: 'line-over, spinning', pcit: 'pilot chute in tow' };
 
 /* ---------- renderer & scene ---------- */
@@ -186,101 +186,107 @@ addEventListener('resize', resize); resize();
   sky.name = 'sky'; scene.add(sky); }
 
 /* ground: DeLand Municipal Airport (KDED) and Skydive DeLand.
-   Runway ends are the FAA's published coordinates, converted to metres around the student landing target
-   (x = east, z = south). The position of the Skydive DeLand buildings and landing area is approximate. */
-const WORLD = 16000, DZ = 1600;
-const RWY = [ { a: [-1670, -619], b: [-42, 215], w: 30, na: '12', nb: '30' },      // 12/30: 6,001 x 100 ft, 117° true
-              { a: [-1231, 667], b: [-247, -201], w: 23, na: '5', nb: '23' } ];    // 5/23: 4,301 x 75 ft, 048° true
+   Runway ends are the FAA's published coordinates. Landing areas, apron and buildings are traced from the
+   Skydive DeLand jumper briefing map, aligned to those runways. Metres, x = east, z = south,
+   origin = middle of the main landing area. */
+const WORLD = 16000, DZ = 1600, target = new V3(0, 0, 0);   // student landing target, set per wind
+const DZD = {"green":[[-118,-222],[229,-20],[-122,233]],"cyan":[[34,143],[203,-3],[334,110],[121,284]],"red":[[226,-17],[271,-37],[452,73],[436,169],[334,110]],"yellow":[[452,73],[671,192],[635,244],[547,252],[439,175]],"apron":[[34,240],[127,284],[298,154],[356,286],[209,402],[2,524],[-145,582],[-150,464],[-49,342]],"oldrwy":[[-263,-1274],[-301,580]],"twyW":[[-119,-481],[-130,547]],"ponds":[[-1016,-599,53],[-763,-1114,41],[107,-508,26]],"dzb":[[395,219,88,38,42,9],[339,289,65,32,42,8],[468,281,65,35,42,8],[312,330,29,53,0,6],[267,397,70,35,42,7]],"ind":[[-703,-103,249,76,0,11],[-760,430,323,100,0,11],[-938,605,211,170,0,10],[-1085,-1266,176,117,0,12],[-523,162,117,65,0,8],[-934,115,117,59,0,8]],"town":[[2,533],[282,359],[679,274],[1161,160],[1157,773],[-88,764]],"open":[[-1131,-928],[-368,-923],[-336,-1333],[-72,-1331],[-63,-539],[273,-390],[685,-548],[950,-619],[977,-326],[856,128],[679,289],[2,533],[-409,544],[-404,-131],[-841,-486],[-1163,-635]],"scale":2.935};
+const RWY = [ { a: [-839, -771], b: [789, 63], w: 30, na: '12', nb: '30' },     // 12/30: 6,001 x 100 ft, 117° true
+              { a: [-400, 515], b: [584, -353], w: 23, na: '5', nb: '23' } ];   // 5/23: 4,301 x 75 ft, 048° true
 const segDist = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const nearRunway = (x, z, d) => RWY.some(R => segDist(x, z, R.a, R.b) < d);
+const inPoly = (x, z, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+const edgeDist = (x, z, P) => Math.min(...P.map((a, i) => segDist(x, z, a, P[(i + 1) % P.length])));
+function poly(g, X, P) { g.beginPath(); P.forEach(([x, z], i) => i ? g.lineTo(X(x), X(z)) : g.moveTo(X(x), X(z))); g.closePath(); }
+function strip(g, X, m, a, b, w, col) { g.strokeStyle = col; g.lineWidth = w * m; g.lineCap = 'butt'; g.beginPath(); g.moveTo(X(a[0]), X(a[1])); g.lineTo(X(b[0]), X(b[1])); g.stroke(); }
 function drawRunways(g, X, m, detail) {
   RWY.forEach(R => { const L = Math.hypot(R.b[0] - R.a[0], R.b[1] - R.a[1]), ang = Math.atan2(R.b[1] - R.a[1], R.b[0] - R.a[0]);
     g.save(); g.translate(X(R.a[0]), X(R.a[1])); g.rotate(ang);
     g.fillStyle = '#4a4d50'; g.fillRect(0, -R.w / 2 * m, L * m, R.w * m);
     if (detail) { g.fillStyle = '#e8e8e8';
-      for (let d = 90; d < L - 90; d += 60) g.fillRect(d * m, -.45 * m, 36 * m, .9 * m);                              // centre line
-      [[0, 1], [L, -1]].forEach(([d0, dir]) => { for (let k = -3; k <= 3; k++) if (k) g.fillRect((d0 + dir * 6) * m - (dir < 0 ? 30 * m : 0), k * R.w / 8 * m - .9 * m, 30 * m, 1.8 * m); }); // threshold bars
+      for (let d = 90; d < L - 90; d += 60) g.fillRect(d * m, -.45 * m, 36 * m, .9 * m);
+      [[0, 1], [L, -1]].forEach(([d0, dir]) => { for (let k = -3; k <= 3; k++) if (k) g.fillRect((d0 + dir * 6) * m - (dir < 0 ? 30 * m : 0), k * R.w / 8 * m - .9 * m, 30 * m, 1.8 * m); });
       g.font = '800 ' + (18 * m) + 'px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       [[R.na, 50, 1], [R.nb, L - 50, -1]].forEach(([txt, d, dir]) => { g.save(); g.translate(d * m, 0); g.rotate(dir > 0 ? Math.PI / 2 : -Math.PI / 2); g.fillText(txt, 0, 0); g.restore(); }); }
     g.restore(); });
 }
+function drawAirfield(g, X, m, r, detail) {
+  g.fillStyle = '#a39a64'; poly(g, X, DZD.open); g.fill();                                                   // dry airfield grass
+  g.lineCap = 'round'; RWY.concat([{ a: DZD.oldrwy[0], b: DZD.oldrwy[1] }]).forEach(R => { g.strokeStyle = '#8fa95f'; g.lineWidth = 150 * m; g.beginPath(); g.moveTo(X(R.a[0]), X(R.a[1])); g.lineTo(X(R.b[0]), X(R.b[1])); g.stroke(); }); g.lineCap = 'butt';
+  // town and airpark south-east of the field: houses and hangar homes on a street grid
+  g.save(); poly(g, X, DZD.town); g.clip(); g.fillStyle = '#7e8a72'; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  g.strokeStyle = '#c2bdb0'; g.lineWidth = Math.max(1, 7 * m); const ca = Math.cos(42 * D2R), sa = Math.sin(42 * D2R);
+  for (let k = -1600; k < 1600; k += 70) { g.beginPath(); g.moveTo(X(400 + k * ca - 1600 * sa), X(500 + k * sa + 1600 * ca)); g.lineTo(X(400 + k * ca + 1600 * sa), X(500 + k * sa - 1600 * ca)); g.stroke(); g.beginPath(); g.moveTo(X(400 - 1600 * ca + k * sa), X(500 - 1600 * sa - k * ca)); g.lineTo(X(400 + 1600 * ca + k * sa), X(500 + 1600 * sa - k * ca)); g.stroke(); }
+  g.fillStyle = '#d9d6cf'; for (let i = 0; i < 900; i++) { const x = -150 + r() * 1350, z = 150 + r() * 650; g.fillRect(X(x), X(z), 14 * m, 10 * m); }
+  g.fillStyle = '#4f7442'; for (let i = 0; i < 600; i++) { const x = -150 + r() * 1350, z = 150 + r() * 650; g.beginPath(); g.arc(X(x), X(z), 5 * m, 0, 7); g.fill(); }
+  g.restore();
+  g.fillStyle = '#5d6063'; poly(g, X, DZD.apron); g.fill();                                                  // Skydive DeLand apron and boarding area
+  strip(g, X, m, DZD.oldrwy[0], DZD.oldrwy[1], 45, '#6a6d70');                                               // closed north-south runway, now a taxiway
+  strip(g, X, m, DZD.twyW[0], DZD.twyW[1], 15, '#5d6063');
+  g.fillStyle = '#4b7fae'; DZD.ponds.forEach(([x, z, rad]) => { g.beginPath(); g.arc(X(x), X(z), rad * m, 0, 7); g.fill(); });
+  drawRunways(g, X, m, detail);
+  g.fillStyle = '#d9d6cf'; DZD.ind.forEach(([x, z, w, d]) => g.fillRect(X(x - w / 2), X(z - d / 2), w * m, d * m));
+}
 function landscapeTexture() {
   const N = 2048, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), r = rng(7);
   const m = N / WORLD, X = x => (x + WORLD / 2) * m;
-  g.fillStyle = '#5f7d44'; g.fillRect(0, 0, N, N);                                   // central Florida: pine woods and pasture
+  g.fillStyle = '#4d6c3c'; g.fillRect(0, 0, N, N);                                   // central Florida pine woods, pasture, ponds
   const cols = ['#7c9a52', '#88a35c', '#6a8748', '#a3a66a', '#b7a878', '#93ad63', '#8a8f58'];
-  for (let i = 0; i < 700; i++) { g.fillStyle = cols[r() * cols.length | 0]; const w = 20 + r() * 70, h = 20 + r() * 70; g.save(); g.translate(r() * N, r() * N); g.rotate((r() - .5) * .3); g.fillRect(-w / 2, -h / 2, w, h); g.restore(); }
+  for (let i = 0; i < 600; i++) { g.fillStyle = cols[r() * cols.length | 0]; const w = 20 + r() * 70, h = 20 + r() * 70; g.save(); g.translate(r() * N, r() * N); g.rotate((r() - .5) * .3); g.fillRect(-w / 2, -h / 2, w, h); g.restore(); }
   g.fillStyle = '#3c6236'; for (let i = 0; i < 160; i++) { g.beginPath(); g.ellipse(r() * N, r() * N, 10 + r() * 60, 8 + r() * 40, r() * 3, 0, 7); g.fill(); }
-  g.fillStyle = '#4b7fae'; for (let i = 0; i < 14; i++) { g.beginPath(); g.ellipse(r() * N, r() * N, 8 + r() * 30, 6 + r() * 20, r() * 3, 0, 7); g.fill(); }
-  // DeLand town south and south-west of the airport: street grid with houses and trees
-  g.save(); g.beginPath(); g.ellipse(X(-2400), X(3600), 3300 * m, 2600 * m, -.25, 0, 7); g.clip();
+  g.fillStyle = '#4b7fae'; for (let i = 0; i < 18; i++) { g.beginPath(); g.ellipse(r() * N, r() * N, 6 + r() * 25, 5 + r() * 18, r() * 3, 0, 7); g.fill(); }
+  g.save(); g.beginPath(); g.ellipse(X(-1900), X(3900), 3000 * m, 2300 * m, -.25, 0, 7); g.clip();          // DeLand town south-west of the airport
   g.fillStyle = '#8f9a7f'; g.fillRect(0, 0, N, N);
-  g.fillStyle = '#b9b5aa'; for (let i = 0; i < 2600; i++) g.fillRect(X(-6000) + r() * 7200 * m, X(500) + r() * 6500 * m, 1.5, 1.5);
-  g.fillStyle = '#4f7442'; for (let i = 0; i < 900; i++) g.fillRect(X(-6000) + r() * 7200 * m, X(500) + r() * 6500 * m, 2, 2);
-  g.strokeStyle = '#c9c4b4'; g.lineWidth = 1; for (let k = -6000; k < 1500; k += 180) { g.beginPath(); g.moveTo(X(k), X(500)); g.lineTo(X(k + 300), X(7000)); g.stroke(); } for (let k = 500; k < 7000; k += 180) { g.beginPath(); g.moveTo(X(-6000), X(k)); g.lineTo(X(1500), X(k - 250)); g.stroke(); }
+  g.fillStyle = '#b9b5aa'; for (let i = 0; i < 2600; i++) g.fillRect(X(-5200) + r() * 6800 * m, X(1300) + r() * 5600 * m, 1.5, 1.5);
+  g.strokeStyle = '#c9c4b4'; g.lineWidth = 1; for (let k = -5200; k < 1800; k += 180) { g.beginPath(); g.moveTo(X(k), X(1300)); g.lineTo(X(k + 300), X(7000)); g.stroke(); } for (let k = 1300; k < 7000; k += 180) { g.beginPath(); g.moveTo(X(-5200), X(k)); g.lineTo(X(1800), X(k - 250)); g.stroke(); }
   g.restore();
-  g.strokeStyle = '#d6d0bf'; g.lineWidth = 2.2; [[[-9000, 2400], [9000, 900]], [[-2500, -9000], [-2900, 9000]], [[900, -9000], [700, 9000]]].forEach(([a, b]) => { g.beginPath(); g.moveTo(X(a[0]), X(a[1])); g.lineTo(X(b[0]), X(b[1])); g.stroke(); });
-  // airport grounds: open grass around both runways
-  g.fillStyle = '#8fae62'; g.lineCap = 'round'; RWY.forEach(R => { g.strokeStyle = '#8fae62'; g.lineWidth = 360 * m; g.beginPath(); g.moveTo(X(R.a[0]), X(R.a[1])); g.lineTo(X(R.b[0]), X(R.b[1])); g.stroke(); });
-  g.lineCap = 'butt'; drawRunways(g, X, m, false);
+  g.strokeStyle = '#d6d0bf'; g.lineWidth = 2.2; [[[-9000, 2200], [9000, 700]], [[-1700, -9000], [-2100, 9000]], [[1500, -9000], [1300, 9000]]].forEach(([a, b]) => { g.beginPath(); g.moveTo(X(a[0]), X(a[1])); g.lineTo(X(b[0]), X(b[1])); g.stroke(); });
+  drawAirfield(g, X, m, r, false);
   return new THREE.CanvasTexture(cv);
 }
 function dzTexture() {
   const N = 2048, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), r = rng(11);
   const m = N / DZ, X = x => (x + DZ / 2) * m;
-  g.fillStyle = '#5f7d44'; g.fillRect(0, 0, N, N);
-  g.fillStyle = '#3c6236'; for (let i = 0; i < 600; i++) { g.beginPath(); g.arc(r() * N, r() * N, 3 + r() * 9, 0, 7); g.fill(); }
-  // airport grass around the runways and the drop zone
-  g.lineCap = 'round'; g.strokeStyle = '#8fae62'; RWY.forEach(R => { g.lineWidth = 360 * m; g.beginPath(); g.moveTo(X(R.a[0]), X(R.a[1])); g.lineTo(X(R.b[0]), X(R.b[1])); g.stroke(); }); g.lineCap = 'butt';
-  g.fillStyle = '#8fae62'; g.fillRect(X(-260), X(-300), 600 * m, 560 * m);
-  for (let i = 0; i < 9000; i++) { g.fillStyle = r() > .5 ? 'rgba(40,70,20,.16)' : 'rgba(210,220,150,.12)'; g.fillRect(r() * N, r() * N, 2, 2); }
-  drawRunways(g, X, m, true);
-  g.strokeStyle = '#55585b'; g.lineWidth = 15 * m; g.beginPath(); g.moveTo(X(-247), X(-201)); g.lineTo(X(-60), X(-170)); g.lineTo(X(150), X(-150)); g.stroke();     // taxiway to the jump plane apron
-  g.fillStyle = '#5a5d60'; g.fillRect(X(110), X(-190), 150 * m, 80 * m);                                                                                         // apron and loading area
-  g.fillStyle = '#f2d04b'; g.fillRect(X(118), X(-118), 134 * m, .8 * m);
-  g.fillStyle = '#3a3c3e'; g.fillRect(X(300), X(-800), 14 * m, 1600 * m);                                                                                       // Flightline Blvd
-  g.fillStyle = '#616468'; g.fillRect(X(220), X(25), 70 * m, 90 * m); g.strokeStyle = '#e8e8e8'; g.lineWidth = 1; for (let z = 30; z < 115; z += 3) { g.beginPath(); g.moveTo(X(225), X(z)); g.lineTo(X(240), X(z)); g.moveTo(X(270), X(z)); g.lineTo(X(285), X(z)); g.stroke(); }   // parking
-  // main landing area: mowed grass in front of the facility
-  g.fillStyle = '#a3c06e'; g.fillRect(X(-140), X(-120), 270 * m, 250 * m);
-  for (let k = 0; k < 14; k++) { g.fillStyle = k % 2 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.04)'; g.fillRect(X(-140), X(-120 + k * 250 / 14), 270 * m, 250 / 14 * m); }
-  g.fillStyle = '#e9dfc0'; g.fillRect(X(118), X(-10), 12 * m, 70 * m);                                                                                          // spectator line / deck edge
-  g.fillStyle = '#d8c79a'; g.beginPath(); g.arc(X(0), X(0), 10 * m, 0, 7); g.fill();                                                                            // student target
-  g.strokeStyle = '#c0392b'; g.lineWidth = 5; g.beginPath(); g.moveTo(X(-4), X(0)); g.lineTo(X(4), X(0)); g.moveTo(X(0), X(-4)); g.lineTo(X(0), X(4)); g.stroke();
-  if (cfg.aids) { // landing arrow: points the way to fly on final (into the wind)
-    const f = fwd(cfg.windFrom); g.save(); g.translate(X(55), X(40)); g.rotate(Math.atan2(f.x, -f.z)); g.fillStyle = '#ffffff';
-    g.beginPath(); g.moveTo(0, -34 * m); g.lineTo(14 * m, -10 * m); g.lineTo(5 * m, -10 * m); g.lineTo(5 * m, 30 * m); g.lineTo(-5 * m, 30 * m); g.lineTo(-5 * m, -10 * m); g.lineTo(-14 * m, -10 * m); g.closePath(); g.fill(); g.restore(); }
+  g.fillStyle = '#4d6c3c'; g.fillRect(0, 0, N, N);
+  g.fillStyle = '#3c6236'; for (let i = 0; i < 900; i++) { g.beginPath(); g.arc(r() * N, r() * N, 3 + r() * 9, 0, 7); g.fill(); }
+  drawAirfield(g, X, m, r, true);
+  for (let i = 0; i < 9000; i++) { const x = (r() - .5) * DZ, z = (r() - .5) * DZ; if (!inPoly(x, z, DZD.open)) continue; g.fillStyle = r() > .5 ? 'rgba(40,70,20,.16)' : 'rgba(220,210,150,.14)'; g.fillRect(X(x), X(z), 2, 2); }
+  // landing areas: mowed grass (main area for students, intermediate and D license next to the hangars)
+  [['green', '#a7c472'], ['cyan', '#9dbb6a'], ['yellow', '#9dbb6a']].forEach(([k, col]) => { g.save(); poly(g, X, DZD[k]); g.clip(); g.fillStyle = col; g.fillRect(0, 0, N, N);
+    for (let s = -900; s < 900; s += 12) { g.fillStyle = (s / 12) % 2 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.04)'; g.save(); g.translate(X(0), X(0)); g.rotate(-48 * D2R); g.fillRect(-900 * m, s * m, 1800 * m, 6 * m); g.restore(); } g.restore(); });
+  if (cfg.aids) {                                    // briefing colours as training aid: main green, intermediate cyan, D license yellow, no-fly red
+    [['green', '#22c55e'], ['cyan', '#22d3ee'], ['yellow', '#facc15'], ['red', '#ef4444']].forEach(([k, col]) => { g.strokeStyle = col; g.lineWidth = 2.2 * m; poly(g, X, DZD[k]); g.stroke(); });
+    g.save(); poly(g, X, DZD.red); g.clip(); g.strokeStyle = 'rgba(239,68,68,.55)'; g.lineWidth = 1.5 * m; for (let k = -1200; k < 1200; k += 9) { g.beginPath(); g.moveTo(X(k), X(-800)); g.lineTo(X(k + 800), X(800)); g.stroke(); } g.restore();
+    const f = fwd(cfg.windFrom); g.save(); g.translate(X(target.x + 28), X(target.z + 28)); g.rotate(Math.atan2(f.x, -f.z)); g.fillStyle = '#ffffff';   // landing arrow: direction to fly on final
+    g.beginPath(); g.moveTo(0, -22 * m); g.lineTo(9 * m, -6 * m); g.lineTo(3 * m, -6 * m); g.lineTo(3 * m, 20 * m); g.lineTo(-3 * m, 20 * m); g.lineTo(-3 * m, -6 * m); g.lineTo(-9 * m, -6 * m); g.closePath(); g.fill(); g.restore(); }
+  g.fillStyle = '#d8c79a'; g.beginPath(); g.arc(X(target.x), X(target.z), 8 * m, 0, 7); g.fill();                          // student target
+  g.strokeStyle = '#c0392b'; g.lineWidth = 4; g.beginPath(); g.moveTo(X(target.x - 3), X(target.z)); g.lineTo(X(target.x + 3), X(target.z)); g.moveTo(X(target.x), X(target.z - 3)); g.lineTo(X(target.x), X(target.z + 3)); g.stroke();
   const t = new THREE.CanvasTexture(cv); t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
 }
 // each layer has a hole where the next, more detailed one sits, so distant surfaces never overlap and flicker
 function holed(size, hole) { const sh = new THREE.Shape(), q = size / 2, h = hole / 2; sh.moveTo(-q, -q); sh.lineTo(q, -q); sh.lineTo(q, q); sh.lineTo(-q, q); sh.closePath(); const hp = new THREE.Path(); hp.moveTo(-h, -h); hp.lineTo(-h, h); hp.lineTo(h, h); hp.lineTo(h, -h); hp.closePath(); sh.holes.push(hp);
   const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / size + .5, p.getY(i) / size + .5); return g; }
-const under = new THREE.Mesh(holed(120000, WORLD - 2), new THREE.MeshLambertMaterial({ color: 0x5f7d44 })); under.rotation.x = -Math.PI / 2; scene.add(under);
+const under = new THREE.Mesh(holed(120000, WORLD - 2), new THREE.MeshLambertMaterial({ color: 0x4d6c3c })); under.rotation.x = -Math.PI / 2; scene.add(under);
 const land = new THREE.Mesh(holed(WORLD, DZ - .5), new THREE.MeshLambertMaterial({ map: landscapeTexture() })); land.rotation.x = -Math.PI / 2; scene.add(land);
 const dzMesh = new THREE.Mesh(new THREE.PlaneGeometry(DZ, DZ), new THREE.MeshLambertMaterial({ map: dzTexture() })); dzMesh.rotation.x = -Math.PI / 2; scene.add(dzMesh);
 
-/* Skydive DeLand buildings, parked Twin Otter, pine trees, windsock */
-{ const wall = new THREE.MeshLambertMaterial({ color: 0xdfe3e7 }), roof = new THREE.MeshLambertMaterial({ color: 0x9aa3ab }), blue = new THREE.MeshLambertMaterial({ color: 0x1f5fa8 }), wood = new THREE.MeshLambertMaterial({ color: 0x9b7653 });
-  const box = (x, z, w, d, h, mat, y = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, y + h / 2, z); scene.add(b); return b; };
-  box(180, -45, 60, 34, 10, wall); box(180, -45, 61, 35, 1, roof, 10);                   // main hangar: manifest, packing, gear store
-  box(185, -82, 44, 26, 9, wall); box(185, -82, 45, 27, 1, blue, 9);                       // second hangar
-  box(165, 25, 26, 16, 6, wall); box(165, 25, 27, 17, .8, roof, 6);                        // restaurant with deck facing the landing area
-  box(148, 25, 10, 22, .6, wood, .8);
-  box(205, 75, 30, 18, 7, wall); box(205, 75, 31, 19, .8, roof, 7);                        // training rooms
-  // Twin Otter on the apron (simple shapes)
+/* buildings (Skydive DeLand hangars, airport businesses, airpark homes), parked Twin Otter, pine woods, windsock */
+{ const wall = new THREE.MeshLambertMaterial({ color: 0xdfe3e7 }), roof = new THREE.MeshLambertMaterial({ color: 0x9aa3ab }), blue = new THREE.MeshLambertMaterial({ color: 0x1f5fa8 });
+  const box = ([x, z, w, d, ang, h], mat, rm) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, h / 2, z); b.rotation.y = -ang * D2R; scene.add(b); const t = new THREE.Mesh(new THREE.BoxGeometry(w + 1, .8, d + 1), rm); t.position.set(x, h + .4, z); t.rotation.y = -ang * D2R; scene.add(t); };
+  DZD.dzb.forEach((b, i) => box(b, wall, i === 0 ? blue : roof)); DZD.ind.forEach(b => box(b, wall, roof));
+  const r = rng(5), nH = 260, house = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xe6e1d8 }), nH), M = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), -42 * D2R);
+  for (let i = 0; i < nH; i++) { let x, z; do { x = -150 + r() * 1350; z = 150 + r() * 650; } while (!inPoly(x, z, DZD.town) || inPoly(x, z, DZD.apron) || DZD.dzb.some(b => Math.hypot(b[0] - x, b[1] - z) < 45)); M.compose(new V3(x, 2.5, z), Q, new V3(12 + r() * 8, 5, 9 + r() * 6)); house.setMatrixAt(i, M); }
+  scene.add(house);
   const otter = new THREE.Group(), w = new THREE.MeshLambertMaterial({ color: 0xf4f4f4 }), k = new THREE.MeshLambertMaterial({ color: 0x1d3a6e });
-  const f = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.8, 14), w); f.position.y = 1.6; otter.add(f);
-  const wg = new THREE.Mesh(new THREE.BoxGeometry(19.8, .2, 2), w); wg.position.set(0, 2.7, -1.5); otter.add(wg);
-  const st = new THREE.Mesh(new THREE.BoxGeometry(1.75, .4, 13), k); st.position.y = 1.5; otter.add(st);
-  const tl = new THREE.Mesh(new THREE.BoxGeometry(6, .15, 1.4), w); tl.position.set(0, 2.2, 6.6); otter.add(tl);
-  const fn = new THREE.Mesh(new THREE.BoxGeometry(.15, 2.6, 1.8), k); fn.position.set(0, 3.2, 6.6); otter.add(fn);
-  otter.position.set(180, 0, -150); otter.rotation.y = 1.2; scene.add(otter);
-  // trees: everywhere outside the airport grass, the drop zone and the town
-  const r = rng(3), n = 900, pine = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 14, 7), new THREE.MeshLambertMaterial({ color: 0x2f5a2c }), n), M = new THREE.Matrix4();
-  for (let i = 0; i < n; i++) { let x, z; do { x = (r() - .5) * 3000; z = (r() - .5) * 3000; } while (nearRunway(x, z, 200) || (x > -280 && x < 340 && z > -320 && z < 280) || (x > 293 && x < 321)); const s = .7 + r() * .9; M.compose(new V3(x, 7 * s, z), new THREE.Quaternion(), new V3(s, s, s)); pine.setMatrixAt(i, M); }
+  [[[1.7, 1.8, 14], [0, 1.6, 0], w], [[19.8, .2, 2], [0, 2.7, -1.5], w], [[1.75, .4, 13], [0, 1.5, 0], k], [[6, .15, 1.4], [0, 2.2, 6.6], w], [[.15, 2.6, 1.8], [0, 3.2, 6.6], k]].forEach(([s, p, mt]) => { const b = new THREE.Mesh(new THREE.BoxGeometry(...s), mt); b.position.set(...p); otter.add(b); });
+  otter.position.set(170, 0, 300); otter.rotation.y = 2.4; scene.add(otter);
+  const r2 = rng(3), n = 1400, pine = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 14, 7), new THREE.MeshLambertMaterial({ color: 0x2f5a2c }), n);
+  for (let i = 0; i < n; i++) { let x, z, tries = 0; do { x = (r2() - .5) * 3200; z = (r2() - .5) * 3200; tries++; } while (tries < 50 && (inPoly(x, z, DZD.open) || inPoly(x, z, DZD.town) || nearRunway(x, z, 160) || DZD.ind.some(b => Math.abs(b[0] - x) < b[2] / 2 + 15 && Math.abs(b[1] - z) < b[3] / 2 + 15)));
+    const s = .7 + r2() * .9; M.compose(new V3(x, 7 * s, z), new THREE.Quaternion(), new V3(s, s, s)); pine.setMatrixAt(i, M); }
   scene.add(pine);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 7), new THREE.MeshLambertMaterial({ color: 0xeeeeee })); pole.position.set(120, 3.5, -40); scene.add(pole); }
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 7), new THREE.MeshLambertMaterial({ color: 0xeeeeee })); pole.position.set(-100, 3.5, -150); scene.add(pole); }
 const sock = new THREE.Mesh(new THREE.ConeGeometry(.55, 3.4, 10, 1, true), new THREE.MeshLambertMaterial({ color: 0xff6a00, side: THREE.DoubleSide }));
-const sockPivot = new THREE.Group(); sockPivot.position.set(120, 6.8, -40); sock.rotation.x = -Math.PI / 2; sock.position.z = 1.7; sockPivot.add(sock); scene.add(sockPivot);
+const sockPivot = new THREE.Group(); sockPivot.position.set(-100, 6.8, -150); sock.rotation.x = -Math.PI / 2; sock.position.z = 1.7; sockPivot.add(sock); scene.add(sockPivot);
 
 /* jump plane (simple shapes) */
 const plane = new THREE.Group();
@@ -353,7 +359,7 @@ const keys = {}, desk = { arch: .5, legs: .6, yaw: 0, pitch: -.2, tL: 0, tR: 0 }
 const neutral = { dR: .42 };
 const handL = new V3(), handR = new V3(); let handsOk = false;
 const wind = { vec: new V3(), from: new V3() };
-let target = new V3(0, 0, 0), bridgeJ = null, bridgeT = 0, ws = null;
+let bridgeJ = null, bridgeT = 0, ws = null;
 
 /* ---------- input: keyboard / mouse ---------- */
 addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (!keys[k] && (k === ' ' || k === 'enter')) S.confirm = true; keys[k] = true; if (S.phase !== 'menu' && S.phase !== 'debrief' && [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault(); });
@@ -438,14 +444,29 @@ let lastSay = '';
 function say(text) { if (!cfg.voice || text === lastSay) return; lastSay = text; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u); } catch (_) {} }
 
 /* ---------- jump setup ---------- */
-function setupWind() { wind.from = fwd(cfg.windFrom); wind.vec = wind.from.clone().multiplyScalar(-cfg.wind * KT); sockPivot.rotation.y = -(cfg.windFrom + 180) * D2R; sockPivot.rotation.x = clamp(1 - cfg.wind / 15, 0, 1) * 1.2; dzMesh.material.map.dispose(); dzMesh.material.map = dzTexture();
-  // left-hand pattern worked back from the target, using full-flight speed and sink
-  const w = cfg.wind * KT, V = 10, sink = 4.6, hF = cfg.windFrom, hB = hF + 90, hD = hF + 180;
+function patternGates(T, side) {        // pattern worked back from the target, using full-flight speed and sink; side +1 = left-hand, -1 = right-hand
+  const w = cfg.wind * KT, V = 10, sink = 4.6, hF = cfg.windFrom, hB = hF + 90 * side, hD = hF + 180, wv = fwd(cfg.windFrom).multiplyScalar(-w);
   const tF = (300 / FT) / sink, tB = (300 / FT) / sink, tD = (400 / FT) / sink;
-  const g3 = target.clone().addScaledVector(fwd(hF), -tF * (V - w));
-  const g2 = g3.clone().addScaledVector(fwd(hB).multiplyScalar(V).add(wind.vec), -tB);
-  const g1 = g2.clone().addScaledVector(fwd(hD).multiplyScalar(V).add(wind.vec), -tD);
-  [g1, g2, g3].forEach((p, i) => { const G = gates[i]; G.pos = p.clone(); G.hdg = [hD, hD, hB][i]; G.g.position.set(p.x, G.ft / FT, p.z); G.g.rotation.y = -G.hdg * D2R; G.g.visible = false; G.done = null; });
+  const g3 = T.clone().addScaledVector(fwd(hF), -tF * (V - w));
+  const g2 = g3.clone().addScaledVector(fwd(hB).multiplyScalar(V).add(wv), -tB);
+  const g1 = g2.clone().addScaledVector(fwd(hD).multiplyScalar(V).add(wv), -tD);
+  return { pts: [g1, g2, g3], hdg: [hD, hD, hB] };
+}
+function chooseTarget() {             // like the instructor in the staging area: a spot in the main landing area and a pattern side that stay clear of the runways
+  const P = DZD.green, xs = P.map(p => p[0]), zs = P.map(p => p[1]); let best = null;
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 12) for (let z = Math.min(...zs); z <= Math.max(...zs); z += 12) {
+    if (!inPoly(x, z, P) || edgeDist(x, z, P) < 35) continue; const T = new V3(x, 0, z);
+    [1, -1].forEach(side => { const G = patternGates(T, side), path = [...G.pts, T]; let clear = 1e9;
+      for (let i = 0; i < 3; i++) for (let k = 0; k <= 20; k++) { const q = path[i].clone().lerp(path[i + 1], k / 20); clear = Math.min(clear, ...RWY.map(R => segDist(q.x, q.z, R.a, R.b) - R.w / 2)); }
+      const score = Math.min(clear, 120) - .04 * Math.hypot(x, z) + (side > 0 ? 3 : 0);
+      if (!best || score > best.score) best = { score, T, side, clear }; }); }
+  return best;
+}
+function setupWind() { wind.from = fwd(cfg.windFrom); wind.vec = wind.from.clone().multiplyScalar(-cfg.wind * KT); sockPivot.rotation.y = -(cfg.windFrom + 180) * D2R; sockPivot.rotation.x = clamp(1 - cfg.wind / 15, 0, 1) * 1.2;
+  const c = chooseTarget(); target.copy(c.T); S.side = c.side; S.patternClear = c.clear;
+  dzMesh.material.map.dispose(); dzMesh.material.map = dzTexture();
+  const G = patternGates(target, S.side);
+  G.pts.forEach((p, i) => { const g = gates[i]; g.pos = p.clone(); g.hdg = G.hdg[i]; g.g.position.set(p.x, g.ft / FT, p.z); g.g.rotation.y = -g.hdg * D2R; g.g.visible = false; g.done = null; });
 }
 function setTask(t) { S.task = t; S.taskT = 0; S.sub = 0; S.dwell = 0; S.tState = 0; }
 function setPhase(p) { S.phase = p; S.phaseT = 0; }
@@ -559,6 +580,7 @@ function stepCanopy(dt) {
   c.sink = Math.max(.15, 4.6 - 1.4 * sym + (spin === null ? .05 * Math.abs(c.tr) : 0) + extra + (c.stallT > 2.5 ? 3.2 : 0) - c.flare);
   S.pos.addScaledVector(fwd(S.heading), c.V * dt).addScaledVector(wind.vec, dt); S.pos.y -= c.sink * dt;
   if (altFt < 100 && Math.abs(c.tr) > 25 && !M) log.lowTurn = true;
+  if (altFt < 1000 && altFt > 3 && log.rwyAlt === undefined && nearRunway(S.pos.x, S.pos.z, 20)) { log.rwyAlt = altFt; event('Over a runway below 1,000 ft'); }
   if (altFt < 100 && sym > .5 && log.flareAlt === undefined) log.flareAlt = altFt;
   if (altFt > 100) log.flareAlt = undefined;
   gates.forEach(G => { if (c.prevAlt > G.ft && altFt <= G.ft) { G.done = { dist: Math.hypot(S.pos.x - G.pos.x, S.pos.z - G.pos.z), hdg: Math.abs(wrap(S.heading - G.hdg)) }; event(G.leg); } }); c.prevAlt = altFt;
@@ -580,7 +602,7 @@ function stepCanopy(dt) {
     case 'flare': S.prompt = 'Practice flare'; S.subText = 'Both toggles all the way down — hold'; S.dwell = sym > .9 ? S.dwell + dt : 0; if (S.dwell > 1.5) { log.ctl.flare = true; event('Controllability check done'); setTask('pattern'); } break;
     case 'pattern':
       c.released = true;
-      if (altFt > 1100) { S.prompt = 'Fly to the holding area'; S.subText = 'Stay upwind of the target. Enter the pattern at 1,000 ft' + (altFt > 1700 ? (S.xr ? ' — trigger: skip down to 1,500 ft' : ' — Space: skip down to 1,500 ft') : '');
+      if (altFt > 1100) { S.prompt = 'Fly to the holding area'; S.subText = (S.side > 0 ? 'Left' : 'Right') + '-hand pattern, main landing area' + (S.patternClear < 15 ? ' — tight with this wind, keep clear of the runways' : '') + '. Enter at 1,000 ft' + (altFt > 1700 ? (S.xr ? ' — trigger: skip down to 1,500 ft' : ' — Space: skip down to 1,500 ft') : '');
         if (S.confirm && altFt > 1700) { const G = gates[0], t = (500 / FT) / 4.6; S.pos.copy(G.pos).addScaledVector(fwd(G.hdg).multiplyScalar(10).add(wind.vec), -t); S.pos.y = 1500 / FT; S.heading = G.hdg; c.prevAlt = 1500; c.tr = 0; event('Skipped to 1,500 ft'); } }
       else if (altFt > 600) { S.prompt = 'Downwind leg'; S.subText = 'Turn to base at 600 ft'; say('Downwind'); }
       else if (altFt > 300) { S.prompt = 'Base leg'; S.subText = 'Turn to final at 300 ft'; say('Base'); }
@@ -672,6 +694,8 @@ function endJump() {
     if (!S.reserve) { const cc = ['left', 'right', 'flare'].filter(k => log.ctl[k]).length; add('Controllability check (left, right, flare)', cc + ' of 3', cc === 3); }
     gates.forEach(G => add(G.leg + ' at ' + fmt(G.ft) + ' ft', G.done ? fmt(G.done.dist) + ' m off, heading ' + fmt(G.done.hdg) + '° off' : '–', !!G.done && G.done.dist <= 100 && G.done.hdg <= 45));
     add('No turns below 100 ft', log.lowTurn ? 'low turn' : 'clean', !log.lowTurn);
+    add('Stayed off the runways below 1,000 ft', log.rwyAlt !== undefined ? 'crossed at ' + fmt(log.rwyAlt) + ' ft' : 'clean', log.rwyAlt === undefined);
+    add('Landed in the main landing area', inPoly(S.pos.x, S.pos.z, DZD.green) ? 'yes' : 'no', inPoly(S.pos.x, S.pos.z, DZD.green));
     add('Landing into the wind', fmt(log.td.hdg) + '° off the wind line', log.td.hdg <= 30);
     add('Flare height', log.flareAlt !== undefined ? fmt(log.flareAlt) + ' ft' : 'no flare', log.flareAlt !== undefined && log.flareAlt >= 5 && log.flareAlt <= 18);
     add('Touchdown descent rate', (log.td.sink * FT).toFixed(1) + ' ft/s', log.td.sink <= 2.4);
@@ -694,7 +718,9 @@ function drawMap(g, x0, y0, w, h, pts, o) {
   const xs = [0], zs = [0]; pts.forEach(p => { xs.push(p.x); zs.push(p.z); }); (o.gates || []).forEach(p => { xs.push(p.x); zs.push(p.z); });
   const minX = Math.min(...xs) - 90, maxX = Math.max(...xs) + 90, minZ = Math.min(...zs) - 90, maxZ = Math.max(...zs) + 90, cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2, k = Math.min(w / Math.max(maxX - minX, 400), h / Math.max(maxZ - minZ, 400));
   const PX = x => x0 + w / 2 + (x - cx) * k, PY = z => y0 + h / 2 + (z - cz) * k;
-  g.fillStyle = '#2c4a2e'; g.fillRect(PX(-110), PY(-150), 220 * k, 300 * k); g.strokeStyle = '#d8c79a'; g.lineWidth = 2; g.beginPath(); g.arc(PX(0), PY(0), Math.max(4, 10 * k), 0, 7); g.stroke();
+  g.strokeStyle = '#4a4d50'; RWY.forEach(R => { g.lineWidth = Math.max(2, R.w * k); g.beginPath(); g.moveTo(PX(R.a[0]), PY(R.a[1])); g.lineTo(PX(R.b[0]), PY(R.b[1])); g.stroke(); });
+  [['green', '#2c6a3a'], ['cyan', '#1f5a66'], ['yellow', '#6a5d1f'], ['red', '#6a2a2a']].forEach(([n, col]) => { g.fillStyle = col; g.beginPath(); DZD[n].forEach(([x, z], i) => i ? g.lineTo(PX(x), PY(z)) : g.moveTo(PX(x), PY(z))); g.closePath(); g.fill(); });
+  g.strokeStyle = '#d8c79a'; g.lineWidth = 2; g.beginPath(); g.arc(PX(target.x), PY(target.z), Math.max(4, 8 * k), 0, 7); g.stroke();
   g.font = '14px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   (o.gates || []).forEach((p, i) => { const r = Math.max(5, 38 * k); g.strokeStyle = ['#3ddc97', '#ffb81c', '#ff5d5d'][i]; g.beginPath(); g.arc(PX(p.x), PY(p.z), r, 0, 7); g.stroke(); g.fillStyle = '#cfd8df'; g.fillText(fmt(p.ft), PX(p.x), PY(p.z) - r - 9); });
   if (pts.length > 1) { g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(PX(p.x), PY(p.z)) : g.moveTo(PX(p.x), PY(p.z))); g.stroke(); }
@@ -737,9 +763,10 @@ function checklist() {
   return L;
 }
 function snapshot() { const cp = S.phase === 'canopy' || S.phase === 'landed';
-  return { id: S.jumpId, phase: S.phase, prompt: S.prompt, sub: S.subText, alt: Math.max(0, S.pos.y * FT), rate: cp && S.cp ? S.cp.sink : S.vs, cp, arch: inp.arch, legs: inp.legs, turn: inp.turn, tL: inp.tL, tR: inp.tR, h: S.heading, x: S.pos.x, z: S.pos.z, signal: S.signal ? S.signal.text : '', source: S.source,
+  return { id: S.jumpId, tx: target.x, tz: target.z, phase: S.phase, prompt: S.prompt, sub: S.subText, alt: Math.max(0, S.pos.y * FT), rate: cp && S.cp ? S.cp.sink : S.vs, cp, arch: inp.arch, legs: inp.legs, turn: inp.turn, tL: inp.tL, tR: inp.tR, h: S.heading, x: S.pos.x, z: S.pos.z, signal: S.signal ? S.signal.text : '', source: S.source,
     mal: S.mal && !S.mal.fixed ? MAL[S.mal.type] : S.malPlan && S.malPlan !== 'none' ? 'armed for the opening: ' + MAL[S.malPlan] : 'none', paused: S.paused, wind: cfg.wind, windFrom: cfg.windFrom, gates: gates.filter(G => G.pos).map(G => ({ x: G.pos.x, z: G.pos.z, ft: G.ft })), list: checklist() }; }
 function renderInst(s) {
+  if (REMOTE && s.tx !== undefined) target.set(s.tx, 0, s.tz);
   if (s.id !== iId) { iId = s.id; iTrack = []; } const last = iTrack[iTrack.length - 1];
   if (s.phase !== 'debrief' && (!last || Math.hypot(last.x - s.x, last.z - s.z) > 4)) { if (last && Math.hypot(last.x - s.x, last.z - s.z) > 400) iTrack = []; iTrack.push({ x: s.x, z: s.z }); }
   const names = { door: 'In the door', freefall: 'Freefall', deploy: 'Deployment', emergency: 'NO CANOPY', rdeploy: 'Reserve deploying', transition: 'Harness change', canopy: 'Under canopy', landed: 'Landed', debrief: 'Debrief' };
