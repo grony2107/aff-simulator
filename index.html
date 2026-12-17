@@ -332,16 +332,31 @@ const gates = [1000, 600, 300].map((ft, i) => { const g = new THREE.Group(); con
 const altiCv = document.createElement('canvas'); altiCv.width = 384; altiCv.height = 288; const altiTex = new THREE.CanvasTexture(altiCv);
 const alti = new THREE.Mesh(new THREE.PlaneGeometry(.092, .069), new THREE.MeshBasicMaterial({ map: altiTex, fog: false, transparent: true })); rig.add(alti);
 function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-function drawAlti(ft, canopyMode) {
+const lcdCv = document.createElement('canvas'); lcdCv.width = 106; lcdCv.height = 104;   // low-resolution LCD, scaled up without smoothing for the dot-matrix look
+function drawAlti(ft, canopyMode) {           // Alti-2 Atlas II: dark body, grey bezel, green LCD on the left, three-button pill on the right
   const g = altiCv.getContext('2d'); g.clearRect(0, 0, 384, 288); ft = Math.max(0, ft);
-  g.fillStyle = '#15171a'; rr(g, 2, 2, 380, 284, 34); g.fill(); g.strokeStyle = '#3a3e44'; g.lineWidth = 4; rr(g, 4, 4, 376, 280, 32); g.stroke();
-  g.fillStyle = '#c9d3c2'; rr(g, 30, 46, 324, 196, 10); g.fill();
-  g.fillStyle = '#9aa0a6'; g.font = '800 22px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('ALTI-2', 34, 25); g.textAlign = 'right'; g.fillText('ATLAS', 350, 25);
-  g.fillStyle = '#3a3e44'; [150, 192, 234].forEach(x => { rr(g, x - 14, 254, 28, 16, 6); g.fill(); });
-  g.fillStyle = '#10140f'; g.textAlign = 'center';
+  g.fillStyle = '#2a2c2f'; rr(g, 4, 4, 376, 280, 40); g.fill(); g.strokeStyle = '#4a4d52'; g.lineWidth = 3; rr(g, 6, 6, 372, 276, 38); g.stroke();
+  g.fillStyle = '#1b1c1e'; rr(g, 18, 18, 348, 252, 28); g.fill();
+  g.fillStyle = '#5b5e63'; rr(g, 24, 24, 336, 240, 24); g.fill();
+  g.fillStyle = '#26282b'; rr(g, 36, 38, 222, 214, 8); g.fill();
+  const L = lcdCv.getContext('2d'), ink = '#3a4532';
+  const bg = L.createLinearGradient(0, 0, 106, 104); bg.addColorStop(0, '#b3d3b6'); bg.addColorStop(1, '#93b79b'); L.fillStyle = bg; L.fillRect(0, 0, 106, 104);
+  L.fillStyle = ink; L.textBaseline = 'alphabetic'; L.textAlign = 'left';
+  L.font = '700 9px ui-monospace,Menlo,Consolas,monospace'; L.fillText(canopyMode ? 'CANOPY' : 'FREEFALL', 4, 12);
   const txt = canopyMode ? String(Math.round(ft / 10) * 10) : (Math.round(ft / 100) / 10).toFixed(1);
-  g.font = '700 ' + (txt.length > 4 ? 104 : 128) + 'px ui-monospace,Menlo,Consolas,monospace'; g.fillText(txt, 192, 140);
-  g.font = '700 20px system-ui,sans-serif'; g.textAlign = 'left'; g.fillText(canopyMode ? 'CANOPY' : 'FREEFALL', 42, 66); g.textAlign = 'right'; g.fillText(canopyMode ? 'FT' : 'x1000 FT', 342, 222);
+  L.font = '700 ' + (txt.length > 4 ? 25 : 31) + 'px ui-monospace,Menlo,Consolas,monospace'; L.fillText(txt, 3, 54);
+  L.font = '700 9px ui-monospace,Menlo,Consolas,monospace'; L.fillText(canopyMode ? 'FT' : 'x1000 FT', 4, 70);
+  L.fillRect(6, 86, 7, 11); L.fillRect(8, 84, 3, 2);                                     // battery
+  L.strokeStyle = ink; L.lineWidth = 1; L.beginPath(); L.moveTo(22, 97); L.lineTo(26, 86); L.lineTo(30, 97); L.stroke();   // altitude-mode mark
+  [['Menu', 30, 30], ['Alt', 64, 26]].forEach(([w, y, h]) => { L.strokeRect(91.5, y + .5, 11, h); L.save(); L.translate(97, y + h / 2); L.rotate(Math.PI / 2); L.font = '700 8px ui-monospace,Menlo,Consolas,monospace'; L.textAlign = 'center'; L.textBaseline = 'middle'; L.fillText(w, 0, 0); L.restore(); });
+  g.imageSmoothingEnabled = false; g.drawImage(lcdCv, 42, 44, 212, 202); g.imageSmoothingEnabled = true;
+  const gl = g.createLinearGradient(42, 44, 254, 246); gl.addColorStop(.35, 'rgba(255,255,255,0)'); gl.addColorStop(.5, 'rgba(255,255,255,.13)'); gl.addColorStop(.65, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.fillRect(42, 44, 212, 202);   // glass glare
+  g.fillStyle = '#121314'; rr(g, 272, 46, 76, 196, 38); g.fill(); g.strokeStyle = '#3a3c40'; g.lineWidth = 2; rr(g, 272, 46, 76, 196, 38); g.stroke();
+  g.strokeStyle = '#9fa3a8'; g.lineWidth = 2; [111, 177].forEach(y => { g.beginPath(); g.moveTo(278, y); g.lineTo(342, y); g.stroke(); });
+  g.strokeStyle = '#c9cdd1'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(310, 66); g.lineTo(324, 90); g.lineTo(296, 90); g.closePath(); g.stroke();
+  g.beginPath(); g.arc(310, 144, 15, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(296, 198); g.lineTo(324, 198); g.lineTo(310, 222); g.closePath(); g.stroke();
   altiTex.needsUpdate = true;
 }
 
